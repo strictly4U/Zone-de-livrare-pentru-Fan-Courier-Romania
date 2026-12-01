@@ -3,7 +3,7 @@ Contributors: hge321
 Donate link: https://www.linkedin.com/in/hurubarugeorgesemanuel/
 Tags: shipping zones, romania, fan courier, woocommerce, awb
 Requires at least: 5.0
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 8.1
 Stable tag: 1.0.13
 License: GPLv2 or later
@@ -219,7 +219,7 @@ The eCommerce tariff endpoints (`ecommerce.fancourier.ro/get-tariff` and `/get-t
 
 * **ext-curl is required for the new endpoint.** FC's reports endpoint accepts ONLY HTTP GET with a JSON body in the request (FC's Laravel router responds with `HTTP 405 "Supported methods: GET, HEAD."` to any other verb — verified empirically). WordPress's `wp_remote_*` family cannot send that combination: a string body with method=GET fatals in `WpOrg\Requests\Transport\Curl::format_get()`; an array body silently drops with no response; POST is rejected by FC with 405. The endpoint call uses `curl_init` + `CURLOPT_CUSTOMREQUEST='GET'` + `CURLOPT_POSTFIELDS=$json` directly. This is the same transport WP itself uses under the hood — we just retain manual control of the verb + body combination. The block is gated by `function_exists('curl_init')` (clean `WP_Error` if missing) and wrapped in a `\Throwable` try/catch so any internal cURL surprise surfaces as a logged error instead of an aborted cart calculation. The corresponding `WordPress.WP.AlternativeFunctions.curl_*` Plugin Check warnings are suppressed inline with an explanatory comment block.
 
-* Service ID/name mapping in `check_service()` and in the legacy ID-to-name fallback inside the new `get_tariff()` re-aligned with the canonical PRO list (`HGEZLPFCR_Pro_API::get_service_map()`). 1.0.12 had drifted on two entries: ID 3 was labelled "Express Loco" (actually "Export"; Express Loco is ID 5) and ID 7 was labelled "Red Code" (actually "Collect Point PayPoint"; the service name has no space and the ID is 2). Map now reflects the FC docs one-to-one, with COD-variant IDs collapsing to the same service-name string (FC treats COD as a payment option, not a separate service).
+* Service ID/name maps in `check_service()` and in the ID-to-name fallback of `get_tariff()` now follow FAN Courier's `/reports/services` list (API documentation 13.08.2025): 1 Standard, 2 RedCode, 4 Cont Colector, 5/6/7 Express Loco 2H/4H/6H, 8 Export, 13 Express Loco 1H, 19/20 CollectPoint, 21/22 Produse Albe, 27/28 FANbox (and their "Cont Colector" variants). Older names ("Express Loco", "Collect Point PayPoint/OMV", "FANbox COD") are kept as aliases so existing integrations keep working.
 
 * `get_tariff()` returns `WP_Error('hgezlpfcr_missing_destination', ...)` early when county or locality are empty strings — protects callers like the PRO FANBox cookie-derived path from burning the full retry budget waiting for FC's HTTP 422 "Perechea judet-localitate introdusa este incorecta".
 
@@ -244,6 +244,17 @@ The eCommerce tariff endpoints (`ecommerce.fancourier.ro/get-tariff` and `/get-t
 **PRO compatibility**
 
 * `HGEZLPFCR_Pro_API::get_tariff()` and `get_tariff_with_availability()` delegate to Standard's `HGEZLPFCR_API_Client::get_tariff()` via `array_merge($params, ['service' => $service_name])`, so the PRO services (FANBox, Express Loco, RedCode, Collect Point OMV / PayPoint, Produse Albe) all get the new endpoint automatically without PRO needing its own transport code. PRO keeps ownership of the service-name strings.
+
+**AWB safety and data fixes**
+
+* Downloading the AWB PDF no longer removes the AWB from the order when FAN Courier returns a generic error (5xx, timeout, authentication). Only an explicit "AWB not found" (HTTP 404) does, and then through the same path as the status sync (2-hour grace period, AWB history entry). Previously such an error could lead to a second, billed AWB.
+* AWB creation is no longer resent automatically after a timeout or a 5xx answer (FAN may already have created the shipment). 401 (token refresh) and 429 are still retried. The admin message asks to check SelfAWB before retrying.
+* The daily borderou (used to verify that an AWB still exists) is now read page by page (100 per page). An incomplete list returns an error instead of reporting the AWB as missing.
+* Tracking: the status is read from the event `name` field returned by FAN Courier (it was never shown before).
+* Dynamic pricing: when the FAN Courier tariff cannot be calculated and no fixed cost is set (0, the default), the method is not offered instead of being shown as free shipping — same as 1.0.12, which hid the method when the API check failed. The fixed costs are documented as the fallback.
+* The tariff at checkout uses the same declared value as the AWB (0, no insurance), so the price shown matches the billed shipment; the tariff cache key includes it.
+* The AWB `bank` field is derived from the configured IBAN (a UniCredit IBAN still sends "Unicredit Bank SA", as before) instead of being hard-coded; filter `hgezlpfcr_awb_bank_name`.
+* HealthCheck "credentials" test now checks the username/password used for AWBs (`api.fancourier.ro/login`).
 
 **Log noise reduction**
 
@@ -357,6 +368,9 @@ The eCommerce tariff endpoints (`ecommerce.fancourier.ro/get-tariff` and `/get-t
 * Comprehensive logging system
 
 == Upgrade Notice ==
+
+= 1.0.13 =
+Shipping rates now come from FAN Courier's official tariff endpoint (requires the Client ID and the PHP cURL extension). Important AWB safety fixes (no AWB removal on generic errors, no automatic resend of AWB creation, paginated borderou) and tracking status. If you rely on dynamic pricing, set the fixed costs as a fallback: with 0 the method is hidden when FAN Courier cannot be reached.
 
 = 1.0.11 =
 Fix: AWB deletion now checks the correct borderou date, prevents unnecessary async restoration spam, and no longer crashes when integrity class is missing. Recommended for all installations.
