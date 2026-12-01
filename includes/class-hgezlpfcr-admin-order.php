@@ -2063,7 +2063,9 @@ class HGEZLPFCR_Admin_Order {
                 $events = $tracking_data[0]['events'];
                 if (!empty($events)) {
                     $latest_event = end($events);
-                    $latest_status = $latest_event['status'] ?? $latest_event['description'] ?? '';
+                    // FAN tracking events: {id, name, location, date} (docs 13.08.2025).
+                    // 'status' / 'description' kept as fallbacks for older responses.
+                    $latest_status = $latest_event['name'] ?? $latest_event['status'] ?? $latest_event['description'] ?? '';
                 }
             }
             
