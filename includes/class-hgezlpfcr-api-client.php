@@ -912,7 +912,7 @@ class HGEZLPFCR_API_Client {
         // Numeric IDs → service names, per FAN's /reports/services list (API docs
         // 13.08.2025; the exact spelling of the "- Cont Colector" variants is
         // still to be confirmed against a live /reports/services read).
-        // 13.08.2025). Only used when a caller passes serviceTypeId without a
+        // Only used when a caller passes serviceTypeId without a
         // service name; callers that pass 'service' (Free and PRO) are unaffected.
         // Since 1.0.13 — the previous map (3 = Export, 6/7 = Collect Point,
         // 13 = Produse Albe) was copied from the 9.1 plugin and is wrong.
