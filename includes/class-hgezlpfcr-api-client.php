@@ -1378,7 +1378,8 @@ class HGEZLPFCR_API_Client {
             ($params['service']  ?? 'Standard') . '|' .
             ($params['county']   ?? '') . '|' .
             ($params['locality'] ?? '') . '|' .
-            $weight_rounded
+            $weight_rounded . '|' .
+            (float) ($params['declared_value'] ?? 0)
         );
 
         $cached = get_transient($cache_key);

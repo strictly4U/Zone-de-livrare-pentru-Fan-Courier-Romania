@@ -123,13 +123,13 @@ class HGEZLPFCR_Shipping_Standard extends WC_Shipping_Method {
                 'title'       => __('Fixed Cost Bucharest', 'hge-zone-de-livrare-pentru-fan-courier-romania'),
                 'type'        => 'price',
                 'default'     => '0',
-                'description' => __('Fixed cost for Bucharest and Ilfov (when dynamic pricing is disabled).', 'hge-zone-de-livrare-pentru-fan-courier-romania'),
+                'description' => __('Fixed cost for Bucharest and Ilfov. Used when dynamic pricing is disabled, and as a fallback when the FAN Courier tariff cannot be calculated (0 = hide the method in that case).', 'hge-zone-de-livrare-pentru-fan-courier-romania'),
             ],
             'cost_country' => [
                 'title'       => __('Fixed Cost Country', 'hge-zone-de-livrare-pentru-fan-courier-romania'),
                 'type'        => 'price',
                 'default'     => '0',
-                'description' => __('Fixed cost for the rest of the country, outside Bucharest and Ilfov (when dynamic pricing is disabled).', 'hge-zone-de-livrare-pentru-fan-courier-romania'),
+                'description' => __('Fixed cost for the rest of the country, outside Bucharest and Ilfov. Used when dynamic pricing is disabled, and as a fallback when the FAN Courier tariff cannot be calculated (0 = hide the method in that case).', 'hge-zone-de-livrare-pentru-fan-courier-romania'),
             ],
         ];
         $this->init_instance_settings();
@@ -148,9 +148,18 @@ class HGEZLPFCR_Shipping_Standard extends WC_Shipping_Method {
         } elseif ($enable_dynamic) {
             // Calculate dynamic pricing
             $cost = $this->get_dynamic_cost($package);
-            // If dynamic pricing fails, fallback to fixed cost
+            // If dynamic pricing fails, fall back to the fixed cost. When no fixed
+            // cost is configured (0, the default) the method is not offered — a
+            // failed tariff must not turn into free shipping (since 1.0.13; 1.0.12
+            // hid the method whenever the FAN availability check failed).
             if ($cost <= 0) {
                 $cost = $this->get_location_based_cost($package);
+                if ($cost <= 0) {
+                    HGEZLPFCR_Logger::warning('FAN Courier tariff unavailable and no fixed fallback cost — method not offered', [
+                        'destination' => $package['destination'] ?? []
+                    ]);
+                    return;
+                }
             }
         } else {
             // Calculate location-based fixed cost
@@ -210,7 +219,10 @@ class HGEZLPFCR_Shipping_Standard extends WC_Shipping_Method {
                 'length'   => 30,
                 'width'    => 20,
                 'height'   => 10,
-                'declared_value' => WC()->cart ? WC()->cart->get_total('edit') : 0, // Use total with VAT
+                // Same declared value as the AWB (0 = no insurance, see
+                // HGEZLPFCR_Admin_Order::build_payload_from_order) so the price shown
+                // at checkout matches the billed shipment (since 1.0.13).
+                'declared_value' => 0,
             ];
 
             $cached = $api->get_tariff_with_availability_cached($params);
