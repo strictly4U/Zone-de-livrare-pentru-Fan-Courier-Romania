@@ -1773,30 +1773,25 @@ class HGEZLPFCR_Admin_Order {
                     'error' => $error_message
                 ]);
                 
-                // Check if AWB was deleted from FanCourier
-                if (strpos(strtolower($error_message), 'not found') !== false ||
-                    strpos(strtolower($error_message), 'nu a fost găsit') !== false ||
-                    strpos(strtolower($error_message), 'awb inexistent') !== false ||
-                    strpos(strtolower($error_message), 'awb not found') !== false ||
-                    strpos(strtolower($error_message), 'invalid awb') !== false ||
-                    strpos(strtolower($error_message), 'awb invalid') !== false ||
-                    strpos(strtolower($error_message), 'does not exist') !== false ||
-                    strpos(strtolower($error_message), 'nu există') !== false ||
-                    strpos(strtolower($error_message), 'not exist') !== false ||
-                    strpos(strtolower($error_message), 'eroare api fancourier') !== false ||
-                    strpos(strtolower($error_message), 'api fancourier') !== false) {
-                    
-                    // Delete the AWB from the order
+                // AWB deleted at FAN Courier? Only an explicit HTTP 404 / "not found"
+                // answer from the label endpoint counts (since 1.0.13). Generic errors
+                // (5xx, timeouts, auth, "Eroare API FanCourier") must never remove the
+                // AWB from the order: the next action would generate a second, billed
+                // AWB. Removal goes through force_delete_awb_from_order(), which keeps
+                // the AWB during the 2 h grace period and records it in the history.
+                $err_data  = $res->get_error_data();
+                $http_code = is_array($err_data) ? (int) ($err_data['code'] ?? 0) : 0;
+                $raw_body  = is_array($err_data) ? strtolower((string) ($err_data['raw_response'] ?? '')) : '';
+                $not_found = 404 === $http_code
+                    || ($http_code >= 400 && $http_code < 500 && preg_match('/not found|nu a fost g[aă]sit|inexistent|nu exist[aă]|does not exist/u', $raw_body));
+
+                if ($not_found) {
                     $old_awb = $awb;
-                    $order->delete_meta_data(self::META_AWB);
-                    $order->delete_meta_data(self::META_STAT);
-                    $order->delete_meta_data(self::META_AWB_DATE);
-                    $order->save();
-                    
-                    // Log the deletion
-                    self::log_awb_action($order_id, 'AWB Șters', 'AWB șters din FanCourier: ' . $old_awb . ' - Poate fi regenerat');
-                    
-                    self::admin_notice('AWB-ul a fost șters din FanCourier și poate fi regenerat.', 'warning', $order_id);
+                    $deleted = self::force_delete_awb_from_order($order_id, 'Descărcare PDF: FanCourier a răspuns că AWB-ul nu există (HTTP ' . $http_code . ')');
+                    self::log_awb_action($order_id, 'Eroare Descărcare PDF', 'FanCourier: AWB ' . $old_awb . ' inexistent (HTTP ' . $http_code . ').' . ($deleted ? '' : ' AWB păstrat (perioadă de grație sau eroare la ștergere).'));
+                    self::admin_notice($deleted && !self::get_awb_number(wc_get_order($order_id))
+                        ? 'AWB-ul nu mai există la FanCourier și a fost scos din comandă. Poate fi regenerat.'
+                        : 'FanCourier a răspuns că AWB-ul nu există, dar AWB-ul a fost păstrat în comandă (generat recent). Verificați din nou mai târziu.', 'warning', $order_id);
                 } else {
                     self::log_awb_action($order_id, 'Eroare Descărcare PDF', 'Nu s-a putut descărca PDF: ' . $error_message);
                     self::admin_notice('Nu s-a putut descărca PDF: ' . $error_message, 'error', $order_id);
