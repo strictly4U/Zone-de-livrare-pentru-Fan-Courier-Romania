@@ -878,8 +878,9 @@ class HGEZLPFCR_API_Client {
      *   }
      *
      * Service names accepted by FC (caller passes via $params['service']):
-     *   "Standard", "Cont Colector", "FANbox", "Express Loco", "RedCode",
-     *   "Collect Point PayPoint", "Collect Point OMV", "Produse Albe".
+     *   the names from FAN's /reports/services list, e.g. "Standard",
+     *   "Cont Colector", "RedCode", "Express Loco 2H", "CollectPoint",
+     *   "Produse Albe", "FANbox", "FANbox Cont Colector".
      *   Legacy callers passing $params['serviceTypeId'] (numeric) are
      *   mapped back via $service_id_to_name; unknown ids fall through to
      *   the supplied $params['service'] string.

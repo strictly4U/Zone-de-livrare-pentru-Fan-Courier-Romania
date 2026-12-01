@@ -1479,7 +1479,7 @@ class HGEZLPFCR_Admin_Order {
                             'width' => 20,
                             'height' => 10
                         ],
-                        'bank' => 'Unicredit Bank SA', // Banca pentru plata rambursului
+                        'bank' => self::bank_name_from_iban($iban), // Banca pentru plata rambursului (din IBAN, since 1.0.13)
                         'bankAccount' => $iban // IBAN pentru contul bancar
                     ],
                     'recipient' => [
@@ -1508,6 +1508,39 @@ class HGEZLPFCR_Admin_Order {
     /**
      * Map WooCommerce state codes to FanCourier county names
      */
+    /**
+     * Bank name for the AWB `bank` field, derived from the IBAN's bank code
+     * (characters 5-8 of a Romanian IBAN). The field is optional for internal
+     * AWBs (FAN docs 13.08.2025). Until 1.0.12 it was hard-coded to
+     * "Unicredit Bank SA"; a UniCredit IBAN still produces exactly that value.
+     * Unknown / empty IBAN → empty string. Filterable.
+     *
+     * @since 1.0.13
+     */
+    protected static function bank_name_from_iban(string $iban): string {
+        $iban  = strtoupper(preg_replace('/\s+/', '', $iban));
+        $banks = [
+            'BACX' => 'Unicredit Bank SA',
+            'BTRL' => 'Banca Transilvania',
+            'BRDE' => 'BRD - Groupe Societe Generale',
+            'RNCB' => 'Banca Comerciala Romana',
+            'INGB' => 'ING Bank',
+            'RZBR' => 'Raiffeisen Bank',
+            'CECE' => 'CEC Bank',
+            'BPOS' => 'Banca Transilvania',
+            'PIRB' => 'First Bank',
+            'CARP' => 'Patria Bank',
+            'EGNA' => 'Vista Bank',
+            'OTPV' => 'Banca Transilvania',
+            'UGBI' => 'Garanti BBVA',
+            'LIBR' => 'Libra Internet Bank',
+            'TREZ' => 'Trezoreria Statului',
+            'REVO' => 'Revolut Bank',
+        ];
+        $name = (strlen($iban) >= 8 && 0 === strpos($iban, 'RO')) ? ($banks[substr($iban, 4, 4)] ?? '') : '';
+        return (string) apply_filters('hgezlpfcr_awb_bank_name', $name, $iban);
+    }
+
     protected static function map_county_code_to_name(string $code): string {
         $county_map = [
             'AB' => 'Alba', 'AR' => 'Arad', 'AG' => 'Arges', 'BC' => 'Bacau',

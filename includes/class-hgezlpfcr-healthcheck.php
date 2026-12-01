@@ -694,9 +694,14 @@ class HGEZLPFCR_Healthcheck {
     }
 
     protected static function validate_credentials() {
+        // Since 1.0.13: test the username/password used for AWBs, tariffs and
+        // tracking (api.fancourier.ro/login), not the domain-based eCommerce auth.
         $api = new HGEZLPFCR_API_Client();
-        $res = $api->ping(); // Ideally a very cheap endpoint; if none exists, you can make a trivial protected call
-        return $res instanceof WP_Error ? $res : true;
+        $res = $api->verify_old_api_credentials();
+        if (true === ($res['valid'] ?? null)) {
+            return true;
+        }
+        return new WP_Error('hgezlpfcr_credentials', (string) ($res['error'] ?? 'Could not verify the credentials.'));
     }
 
     /** Detect if fc_standard method is present in any zone */
