@@ -325,7 +325,7 @@ class HGEZLPFCR_API_Client {
     /**
      * POST request for old API endpoints (uses username/password authentication)
      */
-    protected function post_old_api(string $url, array $body, array $headers = [], ?string $idempotency_key = null) {
+    protected function post_old_api(string $url, array $body, array $headers = [], ?string $idempotency_key = null, bool $retry_unsafe = true) {
         // Get old API authentication token
         $token = $this->get_old_api_token();
         if (!$token) {
@@ -382,9 +382,20 @@ class HGEZLPFCR_API_Client {
                 if (!in_array($code, [429,500,502,503,504], true)) {
                     return new WP_Error('hgezlpfcr_http_'.$code, 'FanCourier API Error', ['response' => $data, 'code'=>$code]);
                 }
+                // A 5xx may come AFTER FAN created the shipment (since 1.0.13): for
+                // non-idempotent calls (AWB creation) do not resend. 429 = rejected
+                // before processing, safe to retry.
+                if (!$retry_unsafe && 429 !== $code) {
+                    HGEZLPFCR_Logger::error('Old API 5xx on a non-retryable call — not resending', ['code'=>$code, 'url'=>$url]);
+                    return new WP_Error('hgezlpfcr_http_'.$code, 'FanCourier API Error (HTTP '.$code.'). Verificați în SelfAWB dacă AWB-ul a fost creat înainte de a reîncerca.', ['response' => $data, 'code'=>$code]);
+                }
                 HGEZLPFCR_Logger::error('Old API transient error, retrying', ['code'=>$code, 'attempt'=>$attempt]);
             } else {
                 HGEZLPFCR_Logger::error('Old API HTTP error', ['err'=>$res->get_error_message(), 'attempt'=>$attempt]);
+                // Timeout / connection reset: the request may have reached FAN.
+                if (!$retry_unsafe) {
+                    return new WP_Error($res->get_error_code(), 'Conexiune întreruptă cu FanCourier: ' . $res->get_error_message() . '. Verificați în SelfAWB dacă AWB-ul a fost creat înainte de a reîncerca.');
+                }
             }
             if ($attempt <= $this->retries) usleep($delay_ms * 1000);
             $delay_ms = min($delay_ms * 2, 2000);
@@ -597,7 +608,9 @@ class HGEZLPFCR_API_Client {
 
     public function create_awb(array $order_payload, string $idem_key) {
         $endpoint = 'https://api.fancourier.ro/intern-awb';
-        return $this->post_old_api($endpoint, $order_payload, [], $idem_key);
+        // Not idempotent at FAN (Idempotency-Key is not documented): never resend
+        // automatically after a timeout / 5xx (since 1.0.13).
+        return $this->post_old_api($endpoint, $order_payload, [], $idem_key, false);
     }
 
     public function get_awb_pdf(string $awb) {
