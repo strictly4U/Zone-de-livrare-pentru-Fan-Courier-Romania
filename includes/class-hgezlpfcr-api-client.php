@@ -638,6 +638,35 @@ class HGEZLPFCR_API_Client {
         return $this->get_old_api($endpoint);
     }
 
+    /**
+     * Services available on the configured FAN Courier account
+     * (GET api.fancourier.ro/reports/services). Read-only.
+     *
+     * @since 1.0.13
+     * @return array<int, array{id:int, name:string, description:string}>|WP_Error
+     */
+    public function get_services() {
+        $res = $this->get_old_api('https://api.fancourier.ro/reports/services');
+        if (is_wp_error($res)) {
+            return $res;
+        }
+        if (!isset($res['data']) || !is_array($res['data'])) {
+            return new WP_Error('hgezlpfcr_services_invalid', 'Răspuns invalid de la FanCourier (lista de servicii).');
+        }
+        $out = [];
+        foreach ($res['data'] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $out[] = [
+                'id'          => (int) ($row['id'] ?? 0),
+                'name'        => (string) ($row['name'] ?? ''),
+                'description' => (string) ($row['description'] ?? ''),
+            ];
+        }
+        return $out;
+    }
+
     public function get_status(string $awb) {
         $client_id = HGEZLPFCR_Settings::get('hgezlpfcr_client', '');
         if (empty($client_id)) {

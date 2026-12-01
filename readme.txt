@@ -255,6 +255,7 @@ The eCommerce tariff endpoints (`ecommerce.fancourier.ro/get-tariff` and `/get-t
 * The tariff at checkout uses the same declared value as the AWB (0, no insurance), so the price shown matches the billed shipment; the tariff cache key includes it.
 * The AWB `bank` field is derived from the configured IBAN (a UniCredit IBAN still sends "Unicredit Bank SA", as before) instead of being hard-coded; filter `hgezlpfcr_awb_bank_name`.
 * HealthCheck "credentials" test now checks the username/password used for AWBs (`api.fancourier.ro/login`).
+* HealthCheck: new "Show FAN Courier services" button lists the services available on your FAN Courier account (read-only, `/reports/services`).
 
 **Log noise reduction**
 
