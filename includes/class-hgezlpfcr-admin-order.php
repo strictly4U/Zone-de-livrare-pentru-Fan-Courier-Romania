@@ -1057,6 +1057,13 @@ class HGEZLPFCR_Admin_Order {
         // Skip if AWB already exists (check both new and legacy meta keys)
         if (self::get_awb_number($order)) return;
 
+        // A previous attempt ended with an uncertain answer (timeout / 5xx): the AWB
+        // may exist at FAN. Only manual generation from now on (since 1.0.13).
+        if ($order->get_meta('_hgezlpfcr_awb_uncertain')) {
+            HGEZLPFCR_Logger::warning('Auto AWB skipped — previous attempt uncertain', ['order_id' => $order_id]);
+            return;
+        }
+
         // Log automatic generation attempt
         self::log_awb_action($order_id, 'Generare AWB Automată', 'Declanșată la schimbarea status-ului în: ' . $order->get_status());
 
@@ -1251,6 +1258,19 @@ class HGEZLPFCR_Admin_Order {
 
                 HGEZLPFCR_Logger::error('Create AWB failed', ['order'=>$order->get_id(), 'err'=>$msg, 'response'=>$res]);
 
+                // Timeout / 5xx: FAN may have created the AWB anyway. Mark the order so
+                // automatic generation does not run again for it (since 1.0.13); the
+                // AWB can still be generated manually after checking SelfAWB.
+                if (is_wp_error($res)) {
+                    $err_data  = $res->get_error_data();
+                    $http_code = is_array($err_data) ? (int) ($err_data['code'] ?? 0) : 0;
+                    if (0 === $http_code || $http_code >= 500) {
+                        $order->update_meta_data('_hgezlpfcr_awb_uncertain', time());
+                        $order->save();
+                        self::log_awb_action($order_id, 'Generare AWB incertă', 'Răspuns incert de la FanCourier (timeout / eroare server). Generarea automată este oprită pentru această comandă; verificați în SelfAWB și generați manual dacă AWB-ul nu există.');
+                    }
+                }
+
                 // Log error to AWB history
                 self::log_awb_action($order_id, 'Eroare Generare AWB', $msg);
 
@@ -1263,6 +1283,7 @@ class HGEZLPFCR_Admin_Order {
             
             $order->update_meta_data(self::META_AWB, $awb);
             $order->update_meta_data(self::META_AWB_DATE, self::get_fancourier_date()); // Store generation date adjusted for FanCourier timezone
+            $order->delete_meta_data('_hgezlpfcr_awb_uncertain');
             if (!empty($res['status'])) {
                 $order->update_meta_data(self::META_STAT, sanitize_text_field($res['status']));
             }
@@ -1508,6 +1529,22 @@ class HGEZLPFCR_Admin_Order {
     /**
      * Map WooCommerce state codes to FanCourier county names
      */
+    /**
+     * True only when FAN Courier explicitly answered HTTP 404 for an AWB
+     * request. Any other error (5xx, 4xx such as a wrong Client ID, timeouts,
+     * authentication) means "unknown" and must never lead to removing the AWB
+     * from the order.
+     *
+     * @since 1.0.13
+     */
+    public static function is_awb_not_found_error($error): bool {
+        if (!is_wp_error($error)) {
+            return false;
+        }
+        $data = $error->get_error_data();
+        return is_array($data) && 404 === (int) ($data['code'] ?? 0);
+    }
+
     /**
      * Bank name for the AWB `bank` field, derived from the IBAN's bank code
      * (characters 5-8 of a Romanian IBAN). The field is optional for internal
@@ -1814,11 +1851,8 @@ class HGEZLPFCR_Admin_Order {
                 // the AWB during the 2 h grace period and records it in the history.
                 $err_data  = $res->get_error_data();
                 $http_code = is_array($err_data) ? (int) ($err_data['code'] ?? 0) : 0;
-                $raw_body  = is_array($err_data) ? strtolower((string) ($err_data['raw_response'] ?? '')) : '';
-                $not_found = 404 === $http_code
-                    || ($http_code >= 400 && $http_code < 500 && preg_match('/not found|nu a fost g[aă]sit|inexistent|nu exist[aă]|does not exist/u', $raw_body));
 
-                if ($not_found) {
+                if (self::is_awb_not_found_error($res)) {
                     $old_awb = $awb;
                     $deleted = self::force_delete_awb_from_order($order_id, 'Descărcare PDF: FanCourier a răspuns că AWB-ul nu există (HTTP ' . $http_code . ')');
                     self::log_awb_action($order_id, 'Eroare Descărcare PDF', 'FanCourier: AWB ' . $old_awb . ' inexistent (HTTP ' . $http_code . ').' . ($deleted ? '' : ' AWB păstrat (perioadă de grație sau eroare la ștergere).'));

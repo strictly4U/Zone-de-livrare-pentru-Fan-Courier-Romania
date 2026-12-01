@@ -744,8 +744,9 @@ class HGEZLPFCR_API_Client {
         // so any page error or unexpected paging returns a WP_Error and nothing
         // is cached.
         $per_page  = 100;
-        $max_pages = 50; // 5000 AWBs/day safety cap
+        $max_pages = 200; // safety cap (FAN may page by fewer than 100)
         $awb_set   = [];
+        $collected = 0;
 
         for ($page = 1; $page <= $max_pages; $page++) {
             $endpoint = 'https://api.fancourier.ro/reports/awb?' . http_build_query([
@@ -787,17 +788,28 @@ class HGEZLPFCR_API_Client {
                 return $response;
             }
 
-            $rows = (isset($response['data']) && is_array($response['data'])) ? $response['data'] : [];
+            if (!isset($response['data']) || !is_array($response['data'])) {
+                // A 2xx without a data list is not "no AWBs" — do not conclude anything.
+                HGEZLPFCR_Logger::warning('AWB borderou: response without data list', ['date' => $date, 'page' => $page]);
+                return new WP_Error('hgezlpfcr_borderou_invalid', 'Răspuns invalid de la Borderou FanCourier.');
+            }
+            $rows = $response['data'];
             foreach ($rows as $entry) {
                 $entry_awb = is_array($entry) ? $this->extract_awb_from_entry($entry) : null;
                 if ($entry_awb) {
                     $awb_set[strtoupper($entry_awb)] = true;
                 }
             }
+            $collected += count($rows);
 
+            // With a `total`, finish only once every row was seen (FAN may use a
+            // smaller page size than requested); an empty page before that is an
+            // error. Without `total`, a short page is the last one.
             $total = isset($response['total']) && is_numeric($response['total']) ? (int) $response['total'] : null;
-            $seen  = ($page - 1) * $per_page + count($rows);
-            if (count($rows) < $per_page || (null !== $total && $seen >= $total)) {
+            if (null !== $total && $collected < $total && 0 === count($rows)) {
+                return new WP_Error('hgezlpfcr_borderou_incomplete', 'Borderoul FanCourier nu a putut fi citit complet.');
+            }
+            if ((null !== $total && $collected >= $total) || (null === $total && count($rows) < $per_page)) {
                 HGEZLPFCR_Logger::log('AWB borderou fetched and cached', [
                     'date' => $date,
                     'pages' => $page,
@@ -898,6 +910,8 @@ class HGEZLPFCR_API_Client {
         // a numeric serviceTypeId was passed (legacy callers), map it.
         //
         // Numeric IDs → service names, per FAN's /reports/services list (API docs
+        // 13.08.2025; the exact spelling of the "- Cont Colector" variants is
+        // still to be confirmed against a live /reports/services read).
         // 13.08.2025). Only used when a caller passes serviceTypeId without a
         // service name; callers that pass 'service' (Free and PRO) are unaffected.
         // Since 1.0.13 — the previous map (3 = Export, 6/7 = Collect Point,
