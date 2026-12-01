@@ -896,28 +896,32 @@ class HGEZLPFCR_API_Client {
         // Resolve service name. Prefer the caller-supplied string; if only
         // a numeric serviceTypeId was passed (legacy callers), map it.
         //
-        // Authoritative source: HGEZLPFCR_Pro_API::get_service_map() — the
-        // PRO plugin owns the canonical service list and IDs because PRO
-        // touches the extended services (Express Loco, RedCode, etc.) that
-        // Standard alone doesn't expose. Keep these two maps in sync.
-        // COD-variant IDs collapse to the same service-name string (COD is
-        // a payment option on FC's side, not a separate service).
+        // Numeric IDs → service names, per FAN's /reports/services list (API docs
+        // 13.08.2025). Only used when a caller passes serviceTypeId without a
+        // service name; callers that pass 'service' (Free and PRO) are unaffected.
+        // Since 1.0.13 — the previous map (3 = Export, 6/7 = Collect Point,
+        // 13 = Produse Albe) was copied from the 9.1 plugin and is wrong.
         $service_id_to_name = [
             1  => 'Standard',
             2  => 'RedCode',
-            3  => 'Export',
             4  => 'Cont Colector',
-            5  => 'Express Loco',
-            6  => 'Collect Point OMV',
-            7  => 'Collect Point PayPoint',
-            9  => 'RedCode',                 // COD variant of 2
-            10 => 'Express Loco',            // COD variant of 5
-            11 => 'Collect Point OMV',       // COD variant of 6
-            12 => 'Collect Point PayPoint',  // COD variant of 7
-            13 => 'Produse Albe',
-            14 => 'Produse Albe',            // COD variant of 13
+            5  => 'Express Loco 2H',
+            6  => 'Express Loco 4H',
+            7  => 'Express Loco 6H',
+            8  => 'Export',
+            9  => 'Red code - Cont Colector',
+            10 => 'Express Loco 2H - Cont Colector',
+            11 => 'Express Loco 4H - Cont Colector',
+            12 => 'Express Loco 6H - Cont Colector',
+            13 => 'Express Loco 1H',
+            14 => 'Express Loco 1H - Cont Colector',
+            18 => 'Export - Cont Colector',
+            19 => 'CollectPoint',
+            20 => 'CollectPoint Cont Colector',
+            21 => 'Produse Albe',
+            22 => 'Produse Albe - Cont Colector',
             27 => 'FANbox',
-            28 => 'FANbox',                  // COD variant of 27
+            28 => 'FANbox Cont Colector',
         ];
         if (!empty($params['service'])) {
             $service_name = (string) $params['service'];
@@ -1250,24 +1254,28 @@ class HGEZLPFCR_API_Client {
         // Use eCommerce API endpoint for service check
         $endpoint = 'https://ecommerce.fancourier.ro/check-service';
 
-        // Map service name to serviceTypeId.
-        // Kept aligned with HGEZLPFCR_Pro_API::get_service_map() (the
-        // canonical source). Standard 1.0.12 carried stale Express Loco=3
-        // (actually Export) and "Red Code"=7 (actually Collect Point
-        // PayPoint) values that quietly drifted apart; rewriting the map
-        // here so the legacy /check-service endpoint, if still reachable,
-        // calls the right service ID.
+        // Service name → serviceTypeId (FAN /reports/services, docs 13.08.2025).
+        // Legacy names used by older Free/PRO versions are kept as aliases so
+        // existing callers keep resolving to the nearest real service (1.0.13).
         $service_map = [
-            'Standard'               => 1,
-            'RedCode'                => 2,
-            'Export'                 => 3,
-            'Cont Colector'          => 4,
-            'Express Loco'           => 5,
-            'Collect Point OMV'      => 6,
-            'Collect Point PayPoint' => 7,
-            'Produse Albe'           => 13,
-            'FANbox'                 => 27,
-            'FANbox COD'             => 28,
+            'Standard'                     => 1,
+            'RedCode'                      => 2,
+            'Cont Colector'                => 4,
+            'Express Loco 2H'              => 5,
+            'Express Loco 4H'              => 6,
+            'Express Loco 6H'              => 7,
+            'Export'                       => 8,
+            'Express Loco 1H'              => 13,
+            'CollectPoint'                 => 19,
+            'CollectPoint Cont Colector'   => 20,
+            'Produse Albe'                 => 21,
+            'FANbox'                       => 27,
+            'FANbox Cont Colector'         => 28,
+            // Legacy aliases
+            'Express Loco'                 => 5,
+            'Collect Point PayPoint'       => 19,
+            'Collect Point OMV'            => 19,
+            'FANbox COD'                   => 28,
         ];
 
         // Allow direct serviceTypeId to be passed (used by PRO plugin for extended services)
