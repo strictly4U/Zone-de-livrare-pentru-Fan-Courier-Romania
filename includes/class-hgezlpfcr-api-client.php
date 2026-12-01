@@ -939,8 +939,8 @@ class HGEZLPFCR_API_Client {
         // a numeric serviceTypeId was passed (legacy callers), map it.
         //
         // Numeric IDs → service names, per FAN's /reports/services list (API docs
-        // 13.08.2025; the exact spelling of the "- Cont Colector" variants is
-        // still to be confirmed against a live /reports/services read).
+        // 13.08.2025; IDs 1-28 and the exact spellings confirmed with a live
+        // /reports/services read on 01.12.2026; Express Loco is not on that account).
         // Only used when a caller passes serviceTypeId without a
         // service name; callers that pass 'service' (Free and PRO) are unaffected.
         // Since 1.0.13 — the previous map (3 = Export, 6/7 = Collect Point,
@@ -953,17 +953,21 @@ class HGEZLPFCR_API_Client {
             6  => 'Express Loco 4H',
             7  => 'Express Loco 6H',
             8  => 'Export',
-            9  => 'Red code - Cont Colector',
+            9  => 'Red code-Cont Colector',
             10 => 'Express Loco 2H - Cont Colector',
             11 => 'Express Loco 4H - Cont Colector',
             12 => 'Express Loco 6H - Cont Colector',
             13 => 'Express Loco 1H',
             14 => 'Express Loco 1H - Cont Colector',
-            18 => 'Export - Cont Colector',
+            18 => 'Export-Cont Colector',
             19 => 'CollectPoint',
             20 => 'CollectPoint Cont Colector',
             21 => 'Produse Albe',
-            22 => 'Produse Albe - Cont Colector',
+            22 => 'Produse Albe-Cont Colector',
+            23 => 'Transport Marfa',
+            24 => 'Transport Marfa-Cont Colector',
+            25 => 'Transport Marfa Produse Albe',
+            26 => 'Transport Marfa Produse Albe-Cont Colector',
             27 => 'FANbox',
             28 => 'FANbox Cont Colector',
         ];
@@ -1309,10 +1313,17 @@ class HGEZLPFCR_API_Client {
             'Express Loco 4H'              => 6,
             'Express Loco 6H'              => 7,
             'Export'                       => 8,
+            'Red code-Cont Colector'       => 9,
+            'Export-Cont Colector'         => 18,
             'Express Loco 1H'              => 13,
             'CollectPoint'                 => 19,
             'CollectPoint Cont Colector'   => 20,
             'Produse Albe'                 => 21,
+            'Produse Albe-Cont Colector'   => 22,
+            'Transport Marfa'              => 23,
+            'Transport Marfa-Cont Colector' => 24,
+            'Transport Marfa Produse Albe' => 25,
+            'Transport Marfa Produse Albe-Cont Colector' => 26,
             'FANbox'                       => 27,
             'FANbox Cont Colector'         => 28,
             // Legacy aliases
