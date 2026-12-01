@@ -725,62 +725,82 @@ class HGEZLPFCR_API_Client {
      * Returns associative array (AWB => true), empty array, or WP_Error.
      */
     private function fetch_and_cache_borderou(string $client_id, string $date) {
-        $endpoint = 'https://api.fancourier.ro/reports/awb?' . http_build_query([
-            'clientId' => $client_id,
-            'date' => $date
-        ]);
+        // The borderou is paginated (FAN docs 13.08.2025: perPage max 100, page).
+        // Since 1.0.13 every page is read; a partial list must never be taken as
+        // "AWB does not exist" (callers delete the AWB from the order on false),
+        // so any page error or unexpected paging returns a WP_Error and nothing
+        // is cached.
+        $per_page  = 100;
+        $max_pages = 50; // 5000 AWBs/day safety cap
+        $awb_set   = [];
 
-        HGEZLPFCR_Logger::log('AWB borderou API request', [
-            'date' => $date,
-            'endpoint' => $endpoint
-        ]);
-
-        $response = $this->get_old_api($endpoint);
-
-        // Handle API errors
-        if (is_wp_error($response)) {
-            $error_code = $response->get_error_code();
-            $error_message = $response->get_error_message();
-
-            // 404 / "no data" means no AWBs for this date — cache empty set
-            if ($error_code === 'fc_http_404' ||
-                strpos(strtolower($error_message), 'no data') !== false ||
-                strpos(strtolower($error_message), 'without data') !== false) {
-                $this->cache_borderou_set($client_id, $date, []);
-                return [];
-            }
-
-            HGEZLPFCR_Logger::warning('AWB borderou API error', [
-                'date' => $date,
-                'error_code' => $error_code,
-                'error_message' => $error_message
+        for ($page = 1; $page <= $max_pages; $page++) {
+            $endpoint = 'https://api.fancourier.ro/reports/awb?' . http_build_query([
+                'clientId' => $client_id,
+                'date'     => $date,
+                'perPage'  => $per_page,
+                'page'     => $page,
             ]);
-            return $response;
-        }
 
-        // Empty or invalid response
-        if (empty($response['data']) || !is_array($response['data'])) {
-            HGEZLPFCR_Logger::log('AWB borderou: empty response data', ['date' => $date]);
-            $this->cache_borderou_set($client_id, $date, []);
-            return [];
-        }
+            HGEZLPFCR_Logger::log('AWB borderou API request', [
+                'date' => $date,
+                'page' => $page,
+                'endpoint' => $endpoint
+            ]);
 
-        // Build lookup set: uppercase AWB => true
-        $awb_set = [];
-        foreach ($response['data'] as $entry) {
-            $entry_awb = $this->extract_awb_from_entry($entry);
-            if ($entry_awb) {
-                $awb_set[strtoupper($entry_awb)] = true;
+            $response = $this->get_old_api($endpoint);
+
+            if (is_wp_error($response)) {
+                $error_data = $response->get_error_data();
+                $http_code  = is_array($error_data) ? (int) ($error_data['code'] ?? 0) : 0;
+                $error_message = $response->get_error_message();
+
+                // "no data" on the FIRST page means no AWBs for this date. A bare 404
+                // is NOT treated as empty (it could be a routing / account problem).
+                if (1 === $page && (
+                    strpos(strtolower($error_message), 'no data') !== false ||
+                    strpos(strtolower($error_message), 'without data') !== false)) {
+                    $this->cache_borderou_set($client_id, $date, []);
+                    return [];
+                }
+
+                HGEZLPFCR_Logger::warning('AWB borderou API error', [
+                    'date' => $date,
+                    'page' => $page,
+                    'error_code' => $response->get_error_code(),
+                    'http_code' => $http_code,
+                    'error_message' => $error_message
+                ]);
+                return $response;
+            }
+
+            $rows = (isset($response['data']) && is_array($response['data'])) ? $response['data'] : [];
+            foreach ($rows as $entry) {
+                $entry_awb = is_array($entry) ? $this->extract_awb_from_entry($entry) : null;
+                if ($entry_awb) {
+                    $awb_set[strtoupper($entry_awb)] = true;
+                }
+            }
+
+            $total = isset($response['total']) && is_numeric($response['total']) ? (int) $response['total'] : null;
+            $seen  = ($page - 1) * $per_page + count($rows);
+            if (count($rows) < $per_page || (null !== $total && $seen >= $total)) {
+                HGEZLPFCR_Logger::log('AWB borderou fetched and cached', [
+                    'date' => $date,
+                    'pages' => $page,
+                    'total_awbs' => count($awb_set)
+                ]);
+                $this->cache_borderou_set($client_id, $date, $awb_set);
+                return $awb_set;
             }
         }
 
-        HGEZLPFCR_Logger::log('AWB borderou fetched and cached', [
+        HGEZLPFCR_Logger::warning('AWB borderou: page limit reached, list not cached', [
             'date' => $date,
-            'total_awbs' => count($awb_set)
+            'pages' => $max_pages,
+            'awbs_seen' => count($awb_set)
         ]);
-
-        $this->cache_borderou_set($client_id, $date, $awb_set);
-        return $awb_set;
+        return new WP_Error('hgezlpfcr_borderou_incomplete', 'Borderoul FanCourier nu a putut fi citit complet.');
     }
 
     /**
